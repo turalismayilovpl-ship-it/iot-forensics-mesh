@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 output_report.md
 report_*.md
+chat_history.json

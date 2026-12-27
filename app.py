@@ -1,4 +1,6 @@
-﻿import re
+﻿import os
+import re
+import json
 import httpx
 import streamlit as st
 from typing import Literal
@@ -7,6 +9,27 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from main import fetch_specific_cve, NVD_BASE_URL
 from src.graph import build_forensics_mesh
 
+HISTORY_FILE = "chat_history.json"
+DEFAULT_GREETING = [
+    {
+        "role": "assistant",
+        "content": "Hi Tural! We can have a **casual deep-dive chat** about automotive/IoT security, industry targets (UN R155, ISO 21434), or architecture—or say **'Investigate CVE-2023-29389'** whenever you want me to launch the full 4-Agent Evolutionary Mesh."
+    }
+]
+
+def load_history() -> dict:
+    if os.path.exists(HISTORY_FILE):
+        try:
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {"messages": DEFAULT_GREETING, "last_report": ""}
+
+def save_history(messages: list, last_report: str):
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump({"messages": messages, "last_report": last_report}, f, indent=2, ensure_ascii=False)
+
 st.set_page_config(page_title="PrismPillar IoT Forensics Chat", page_icon="logo.png", layout="wide")
 
 col1, col2 = st.columns([1, 10])
@@ -14,30 +37,27 @@ with col1:
     st.image("logo.png", width=72)
 with col2:
     st.title("Evolutionary Automotive & IoT Forensics Assistant")
-    st.caption("Conversational AI + Multi-Agent LangGraph Research Mesh | Powered by Gemini & NIST NVD 2.0")
+    st.caption("Conversational AI + Multi-Agent LangGraph Research Mesh | Persistent Local Memory")
+
+if "messages" not in st.session_state or "last_report" not in st.session_state:
+    saved = load_history()
+    st.session_state.messages = saved.get("messages", DEFAULT_GREETING)
+    st.session_state.last_report = saved.get("last_report", "")
 
 with st.sidebar:
     st.header("Mode Controls")
     force_scan = st.toggle("Force 4-Agent Deep Scan", value=False, help="Turn ON to always trigger the 4-agent NVD investigation mesh.")
-    if st.button("Clear Conversation"):
-        st.session_state.messages = []
+    st.caption(f"Saved messages: {len(st.session_state.messages)} (stored locally in chat_history.json)")
+    if st.button("Clear & Reset History"):
+        st.session_state.messages = DEFAULT_GREETING
         st.session_state.last_report = ""
+        save_history(DEFAULT_GREETING, "")
         st.rerun()
 
 class UserIntent(BaseModel):
     mode: Literal["CHAT", "DEEP_SCAN"] = Field(
         description="Choose DEEP_SCAN ONLY if the user explicitly asks to investigate/scan a specific CVE ID or run a vulnerability lookup in NVD. Choose CHAT for all general discussion, industry questions, brainstorming, and follow-up analysis."
     )
-
-if "messages" not in st.session_state:
-    st.session_state.messages = [
-        {
-            "role": "assistant",
-            "content": "Hi Tural! We can have a **casual deep-dive chat** about automotive/IoT security, industry targets (UN R155, ISO 21434), or architecture—or say **'Investigate CVE-2023-29389'** whenever you want me to launch the full 4-Agent Evolutionary Mesh."
-        }
-    ]
-if "last_report" not in st.session_state:
-    st.session_state.last_report = ""
 
 def fetch_by_keyword(keyword: str) -> dict:
     headers = {"User-Agent": "PrismPillar-IoT-Forensics-Mesh/1.0"}
@@ -68,6 +88,7 @@ for msg in st.session_state.messages:
 
 if prompt := st.chat_input("Chat naturally, ask deep-dive questions, or request a CVE scan..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
+    save_history(st.session_state.messages, st.session_state.last_report)
     with st.chat_message("user"):
         st.markdown(prompt)
 
@@ -119,13 +140,14 @@ if prompt := st.chat_input("Chat naturally, ask deep-dive questions, or request 
                     st.session_state.last_report = brief
                     st.markdown(brief)
                     st.session_state.messages.append({"role": "assistant", "content": brief})
+                    save_history(st.session_state.messages, st.session_state.last_report)
                 except Exception as e:
                     status.update(label="Error", state="error")
                     err_msg = f"I hit an issue running that search: {e}"
                     st.error(err_msg)
                     st.session_state.messages.append({"role": "assistant", "content": err_msg})
+                    save_history(st.session_state.messages, st.session_state.last_report)
         else:
-            # Natural conversational mode with full chat history + latest report memory
             recent_history = "\n".join(
                 f"{m['role'].upper()}: {m['content']}" for m in st.session_state.messages[-8:]
             )
@@ -144,3 +166,4 @@ if prompt := st.chat_input("Chat naturally, ask deep-dive questions, or request 
             )
             st.markdown(reply)
             st.session_state.messages.append({"role": "assistant", "content": reply})
+            save_history(st.session_state.messages, st.session_state.last_report)
