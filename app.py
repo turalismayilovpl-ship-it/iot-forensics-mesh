@@ -1,6 +1,8 @@
 ﻿import re
 import httpx
 import streamlit as st
+from typing import Literal
+from pydantic import BaseModel, Field
 from langchain_google_genai import ChatGoogleGenerativeAI
 from main import fetch_specific_cve, NVD_BASE_URL
 from src.graph import build_forensics_mesh
@@ -12,13 +14,26 @@ with col1:
     st.image("logo.png", width=72)
 with col2:
     st.title("Evolutionary Automotive & IoT Forensics Assistant")
-    st.caption("Conversational Multi-Agent LangGraph Mesh | Powered by Gemini & NIST NVD 2.0")
+    st.caption("Conversational AI + Multi-Agent LangGraph Research Mesh | Powered by Gemini & NIST NVD 2.0")
+
+with st.sidebar:
+    st.header("Mode Controls")
+    force_scan = st.toggle("Force 4-Agent Deep Scan", value=False, help="Turn ON to always trigger the 4-agent NVD investigation mesh.")
+    if st.button("Clear Conversation"):
+        st.session_state.messages = []
+        st.session_state.last_report = ""
+        st.rerun()
+
+class UserIntent(BaseModel):
+    mode: Literal["CHAT", "DEEP_SCAN"] = Field(
+        description="Choose DEEP_SCAN ONLY if the user explicitly asks to investigate/scan a specific CVE ID or run a vulnerability lookup in NVD. Choose CHAT for all general discussion, industry questions, brainstorming, and follow-up analysis."
+    )
 
 if "messages" not in st.session_state:
     st.session_state.messages = [
         {
             "role": "assistant",
-            "content": "Welcome! Ask me to investigate any **CVE ID** (e.g., Investigate CVE-2023-29389), search a **hardware/bus topic** (e.g., Check Bosch CAN bus vulnerabilities), or ask follow-up questions about our findings."
+            "content": "Hi Tural! We can have a **casual deep-dive chat** about automotive/IoT security, industry targets (UN R155, ISO 21434), or architecture—or say **'Investigate CVE-2023-29389'** whenever you want me to launch the full 4-Agent Evolutionary Mesh."
         }
     ]
 if "last_report" not in st.session_state:
@@ -51,18 +66,26 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-if prompt := st.chat_input("Type a CVE ID, hardware topic, or follow-up question..."):
+if prompt := st.chat_input("Chat naturally, ask deep-dive questions, or request a CVE scan..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
+        llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", temperature=0.3)
         cve_match = re.search(r"CVE-\d{4}-\d{4,7}", prompt, re.IGNORECASE)
-        is_new_investigation = bool(cve_match) or any(
-            w in prompt.lower() for w in ["investigate", "scan", "search", "analyze", "check", "cve", "ecu", "can", "iot", "bus"]
-        )
 
-        if is_new_investigation or not st.session_state.last_report:
+        if force_scan or cve_match:
+            chosen_mode = "DEEP_SCAN"
+        else:
+            router = llm.with_structured_output(UserIntent)
+            decision = router.invoke(
+                f"Classify whether this user message requires a live NVD database vulnerability scan (DEEP_SCAN) "
+                f"or natural conversational discussion/analysis (CHAT):\n\n'{prompt}'"
+            )
+            chosen_mode = decision.mode
+
+        if chosen_mode == "DEEP_SCAN":
             with st.status("Running 4-Agent Evolutionary Investigation...", expanded=True) as status:
                 try:
                     if cve_match:
@@ -102,14 +125,20 @@ if prompt := st.chat_input("Type a CVE ID, hardware topic, or follow-up question
                     st.error(err_msg)
                     st.session_state.messages.append({"role": "assistant", "content": err_msg})
         else:
-            llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", temperature=0.2)
-            followup_prompt = (
-                "You are an Automotive & Industrial IoT Security Architect answering a follow-up question "
-                "about the investigation report below.\n\n"
-                f"REPORT CONTEXT:\n{st.session_state.last_report}\n\n"
-                f"USER QUESTION: {prompt}"
+            # Natural conversational mode with full chat history + latest report memory
+            recent_history = "\n".join(
+                f"{m['role'].upper()}: {m['content']}" for m in st.session_state.messages[-8:]
             )
-            resp = llm.invoke(followup_prompt)
+            report_context = f"\nLATEST INVESTIGATION REPORT ON FILE:\n{st.session_state.last_report}\n" if st.session_state.last_report else ""
+            chat_prompt = (
+                "You are a knowledgeable, conversational AI Systems & Security Architect specializing in "
+                "automotive, industrial IoT, enterprise supply-chain risk, and regulatory standards (UN R155, ISO/SAE 21434). "
+                "Have a natural, insightful conversation to explore topics deeply without generating a rigid formal report unless asked.\n"
+                f"{report_context}\n"
+                f"CONVERSATION HISTORY:\n{recent_history}\n\n"
+                "Respond naturally and helpfully to the user's latest message:"
+            )
+            resp = llm.invoke(chat_prompt)
             reply = resp.content if isinstance(resp.content, str) else "".join(
                 p.get("text", "") if isinstance(p, dict) else str(p) for p in resp.content
             )
