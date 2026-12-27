@@ -1,4 +1,4 @@
-import re
+ï»¿import re
 import httpx
 import streamlit as st
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -7,8 +7,12 @@ from src.graph import build_forensics_mesh
 
 st.set_page_config(page_title="PrismPillar IoT Forensics Chat", page_icon="logo.png", layout="wide")
 
-col1, col2 = st.columns([1, 10]); col1.image("logo.png", width=72); col2.title("Evolutionary Automotive & IoT Forensics Assistant")
-st.caption("Conversational Multi-Agent LangGraph Mesh | Powered by Gemini & NIST NVD 2.0")
+col1, col2 = st.columns([1, 10])
+with col1:
+    st.image("logo.png", width=72)
+with col2:
+    st.title("Evolutionary Automotive & IoT Forensics Assistant")
+    st.caption("Conversational Multi-Agent LangGraph Mesh | Powered by Gemini & NIST NVD 2.0")
 
 if "messages" not in st.session_state:
     st.session_state.messages = [
@@ -43,12 +47,10 @@ def fetch_by_keyword(keyword: str) -> dict:
         "cross_pollination_insights": [], "missing_gaps": [], "next_step_queries": []
     }
 
-# Render full conversation history
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
-# Chat input box at the bottom of the screen
 if prompt := st.chat_input("Type a CVE ID, hardware topic, or follow-up question..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
@@ -65,10 +67,10 @@ if prompt := st.chat_input("Type a CVE ID, hardware topic, or follow-up question
                 try:
                     if cve_match:
                         target_cve = cve_match.group(0).upper()
-                        st.write(f"?? **Intake Desk:** Fetching {target_cve} from NIST NVD...")
+                        st.write(f"**Intake Desk:** Fetching {target_cve} from NIST NVD...")
                         state = fetch_specific_cve(target_cve)
                     else:
-                        st.write(f"?? **Intake Desk:** Searching NIST NVD for {prompt}...")
+                        st.write(f"**Intake Desk:** Searching NIST NVD for {prompt}...")
                         state = fetch_by_keyword(prompt)
 
                     mesh = build_forensics_mesh()
@@ -78,16 +80,16 @@ if prompt := st.chat_input("Type a CVE ID, hardware topic, or follow-up question
                         for node_name, output in step.items():
                             final_state.update(output)
                             if node_name == "telemetry_parser":
-                                st.write("?? **Agent 1 (Decoder):** Extracted Attack Graph")
+                                st.write("**Agent 1 (Decoder):** Extracted Attack Graph")
                                 st.json(output["structured_attack_graph"])
                             elif node_name == "parallel_researcher":
-                                st.write("??? **Agent 2 (3-Branch Scout):** Completed Parallel Live Searches")
+                                st.write("**Agent 2 (3-Branch Scout):** Completed Parallel Live Searches")
                             elif node_name == "cross_pollination_auditor":
-                                st.write(f"?? **Agent 3 (Evolutionary Critic — Round {output['loop_count']}):** {output['audit_verdict']}")
+                                st.write(f"**Agent 3 (Evolutionary Critic - Round {output['loop_count']}):** {output['audit_verdict']}")
                                 if output.get("cross_pollination_insights"):
                                     st.success("**Breakthroughs Shared:** " + " | ".join(output["cross_pollination_insights"]))
                             elif node_name == "patch_architect":
-                                st.write("?? **Agent 4 (Chief Architect):** Brief Ready")
+                                st.write("**Agent 4 (Chief Architect):** Brief Ready")
 
                     status.update(label="Investigation Complete!", state="complete", expanded=False)
                     brief = final_state.get("forensic_security_brief", "No report generated.")
@@ -100,7 +102,6 @@ if prompt := st.chat_input("Type a CVE ID, hardware topic, or follow-up question
                     st.error(err_msg)
                     st.session_state.messages.append({"role": "assistant", "content": err_msg})
         else:
-            # Conversational follow-up on the existing report
             llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", temperature=0.2)
             followup_prompt = (
                 "You are an Automotive & Industrial IoT Security Architect answering a follow-up question "
